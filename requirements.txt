@@ -6,3 +6,5 @@ scipy
 statsmodels
 shiny
 plotly
+shinywidgets
+pathlib
