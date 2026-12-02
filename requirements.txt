@@ -4,3 +4,4 @@ pandas
 patsy
 scipy
 statsmodels
+shiny
