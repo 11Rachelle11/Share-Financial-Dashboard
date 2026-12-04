@@ -8,7 +8,6 @@ from variable_registry import *
 import data
 from shared import (
     GRIZ_MAROON,
-    GRIZ_MAROON_LIGHT,
     display_name,
     filter_frames,
     filter_scope_ui,
@@ -20,6 +19,7 @@ from shared import (
     semester_nav_ui,
     student_table_server,
     student_table_ui,
+    wire_bar_selection,
 )
 
 @module.ui
@@ -176,21 +176,7 @@ def count_card_server(input, output, session):
 
         fig = go.FigureWidget(fig)
 
-        def on_bar_click(trace, points, state):
-            with reactive.isolate():
-                sel = list(selected_levels())
-            for i in points.point_inds:
-                lvl = raw_levels[i]
-                if lvl in sel:
-                    sel.remove(lvl)
-                else:
-                    sel.append(lvl)
-            selected_levels.set(tuple(sel))
-            trace.marker.color = [
-                GRIZ_MAROON_LIGHT if l in sel else GRIZ_MAROON for l in raw_levels
-            ]
-
-        fig.data[0].on_click(on_bar_click)
+        wire_bar_selection(fig, raw_levels, selected_levels)
         return fig
 
     selected_levels = student_table_server(

@@ -45,6 +45,8 @@ class _BaseSpec:
     is_y: bool = False
     is_count: bool = False
     is_table: bool = False
+    filter_hidden_in: tuple[str, ...] = ()   # cards that must not offer this as a filter, e.g. ("time",)
+    control_hidden_in: tuple[str, ...] = ()   # cards that must not offer this as a control
     label: str | None = None
     level_order: list[str] | None = None
     level_order_fn: Callable[[list[str]], list[str]] | None = None
@@ -73,6 +75,8 @@ class BinarySpec(_BaseSpec):
     kind: BinaryKind = "have"
     phrase: str | None = None
     value_labels: dict[int | str, str] = field(default_factory=dict)
+    gained: str | None = None   # what a student did who newly has it, e.g. "gained a scholarship"
+    lost: str | None = None     # what a student did who no longer has it, e.g. "lost their scholarship"
 
     @property
     def is_categorical(self) -> bool:
@@ -159,6 +163,8 @@ VARIABLES: tuple[VariableSpec, ...] = (
             is_count=True,
             is_table=True,
             value_labels={1: 'New Student', 0: 'Returning Student'},
+            control_hidden_in=("time",),
+            filter_hidden_in=("time",),   # the time card compares new and returning students itself
         ),
     BinarySpec(
         col="Online",
@@ -194,6 +200,8 @@ VARIABLES: tuple[VariableSpec, ...] = (
         is_count=True,
         is_table=True,
         value_labels={1: "Has Scholarship", 0: "No Scholarship"},
+        gained="gained a scholarship",
+        lost="lost their scholarship",
     ),
     BinarySpec(
         col="Has Scholarship, T&F Unrestricted",
@@ -204,6 +212,8 @@ VARIABLES: tuple[VariableSpec, ...] = (
         is_count=True,
         is_table=True,
         value_labels={1: "Has Unrestricted Scholarship", 0: "No Unrestricted Scholarship"},
+        gained="gained an unrestricted T&F scholarship",
+        lost="lost their unrestricted T&F scholarship",
     ),
     BinarySpec(
         col="Has Pell Grant",
@@ -216,6 +226,8 @@ VARIABLES: tuple[VariableSpec, ...] = (
         is_count=True,
         is_table=True,
         value_labels={1: "Has Pell Grant", 0: "No Pell Grant"},
+        gained="began receiving a Pell Grant",
+        lost="stopped receiving a Pell Grant",
     ),
     BinarySpec(
         col="Has Loan",
@@ -228,6 +240,8 @@ VARIABLES: tuple[VariableSpec, ...] = (
         is_count=True,
         is_table=True,
         value_labels={1: "Has Loan", 0: "No Loan"},
+        gained="took out a loan",
+        lost="no longer had a loan",
     ),
     BinarySpec(
         col="Has Private Loan",
@@ -237,6 +251,8 @@ VARIABLES: tuple[VariableSpec, ...] = (
         is_y=True,
         is_table=True,
         value_labels={1: "Has Private Loan", 0: "No Private Loan"},
+        gained="took out a private loan",
+        lost="no longer had a private loan",
     ),
     BinarySpec(
         col="Has Student Health Insurance Plan",
@@ -246,6 +262,8 @@ VARIABLES: tuple[VariableSpec, ...] = (
         is_y=True,
         is_table=True,
         value_labels={1: "Has SHIP", 0: "No SHIP"},
+        gained="enrolled in a student health insurance plan",
+        lost="no longer had a student health insurance plan",
     ),
     BinarySpec(
         col="Has Tuition Fully Covered by VA Benefits",
@@ -259,6 +277,8 @@ VARIABLES: tuple[VariableSpec, ...] = (
             1: "Has Tuition Fully Covered by VA Benefits",
             0: "Has Tuition Left after VA Benefits",
         },
+        gained="had their tuition fully covered by VA benefits",
+        lost="no longer had their tuition fully covered by VA benefits",
     ),
     BinarySpec(
         col="Has Out of Pocket Tuition and Fee Expenses",
@@ -272,6 +292,8 @@ VARIABLES: tuple[VariableSpec, ...] = (
             1: "Has Out of Pocket T&F Expenses",
             0: "Has No Out of Pocket T&F Expenses",
         },
+        gained="began having out-of-pocket tuition and fee expenses",
+        lost="no longer had out-of-pocket tuition and fee expenses",
     ),
     BinarySpec(
         col="Transfer Ch 33",
@@ -296,12 +318,22 @@ def spec_for(col: str) -> VariableSpec:
     return _BY_COL.get(col, _BaseSpec(col=col))
 
 
-def filter_cols() -> list[str]:
-    return [s.col for s in VARIABLES if s.is_filter]
+def filter_cols(card: str | None = None) -> list[str]:
+    """Columns offered as filters. `card` names a card ("time") that hides some of them."""
+    return [s.col for s in VARIABLES
+            if s.is_filter and (card is None or card not in s.filter_hidden_in)]
 
 
-def control_cols() -> list[str]:
-    return [s.col for s in VARIABLES if s.is_control and not s.hide_control]
+def control_cols(card: str | None = None) -> list[str]:
+    """Columns offered as controls. `card` names a card ("time") that hides some of them."""
+    return [s.col for s in VARIABLES
+            if s.is_control and not s.hide_control
+            and (card is None or card not in s.control_hidden_in)]
+
+
+def hidden_controls(card: str | None) -> list[str]:
+    """Controls this card must never adjust for, even if one is ticked."""
+    return [s.col for s in VARIABLES if card is not None and card in s.control_hidden_in]
 
 
 def x_cols() -> list[str]:
@@ -403,6 +435,24 @@ def binary_phrase(col: str, positive: bool = True) -> str:
     if spec.kind == "are":
         return f"are {p}" if positive else f"are not {p}"
     return f"have {p}" if positive else f"do not have {p}"
+
+
+def gained_phrase(col: str) -> str:
+    """What a student did who did NOT have this outcome before and does now, e.g. 'gained a scholarship'.
+    Set `gained` on the variable's spec to change it. The default is 'gained' plus the usual phrase."""
+    spec = spec_for(col)
+    if isinstance(spec, BinarySpec):
+        return spec.gained or f"gained {_base_phrase(spec)}"
+    return f"gained {display_label(col).lower()}"
+
+
+def lost_phrase(col: str) -> str:
+    """What a student did who had this outcome before and no longer does, e.g. 'lost their scholarship'.
+    Set `lost` on the variable's spec to change it. The default is 'lost' plus the usual phrase."""
+    spec = spec_for(col)
+    if isinstance(spec, BinarySpec):
+        return spec.lost or f"lost {_base_phrase(spec)}"
+    return f"lost {display_label(col).lower()}"
 
 
 def question_phrase(col: str) -> str:
